@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <title>AI Betting Pro - Dashboard</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #0d0d0d; color: #ffffff; padding: 20px; margin: 0; display: flex; justify-content: center; }
+        .container { max-width: 500px; width: 100%; }
+        h2 { text-align: center; color: #00e676; text-transform: uppercase; font-weight: 900; letter-spacing: 2px; margin-bottom: 30px; }
+        label { display: block; margin-bottom: 8px; font-weight: bold; color: #aaaaaa; font-size: 14px; text-transform: uppercase; }
+        select { width: 100%; padding: 12px; background: #242424; color: #00e676; border: 1px solid #444; border-radius: 8px; margin-bottom: 20px; font-size: 16px; outline: none; }
+        select:disabled { opacity: 0.5; cursor: not-allowed; }
+        button { width: 100%; padding: 15px; background: linear-gradient(135deg, #00e676, #00b359); color: #000; border: none; font-weight: 900; font-size: 16px; border-radius: 8px; text-transform: uppercase; cursor: pointer; margin-bottom: 10px; box-shadow: 0 4px 15px rgba(0,230,118,0.3); transition: transform 0.1s; }
+        button:active { transform: scale(0.98); }
+        .btn-news { background: linear-gradient(135deg, #1e90ff, #005cbf); box-shadow: 0 4px 15px rgba(30,144,255,0.3); color: #fff; margin-bottom: 20px; }
+        #result, #news-result { margin-top: 10px; }
+        .box { background: #1a1a1a; padding: 15px; border-radius: 10px; border: 1px solid #333; margin-bottom: 15px; }
+        table { width: 100%; border-collapse: collapse; text-align: center; }
+        th { color: #888; padding-bottom: 10px; border-bottom: 1px solid #444; font-size: 14px; text-transform: uppercase; }
+        td { padding: 10px 0; border-bottom: 1px solid #333; }
+        tr:last-child td { border-bottom: none; }
+        .prob { color: #00ff00; font-weight: 900; font-size: 17px; }
+        .val { background: #d50000; color: #fff; padding: 3px 6px; border-radius: 4px; font-size: 11px; font-weight: bold; margin-left: 5px; box-shadow: 0 0 5px red; }
+        .sugg-box { background: rgba(0,230,118,0.1); border: 1px solid #00e676; padding: 15px; border-radius: 8px; margin-bottom: 15px; }
+        .news-box { background: rgba(30,144,255,0.1); border: 1px solid #1e90ff; padding: 15px; border-radius: 8px; margin-bottom: 15px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>⚡ AI BETTING PRO</h2>
+        
+        <label>🏆 Campionato</label>
+        <select id="league">
+            <option value="">-- Seleziona Campionato --</option>
+            <option value="I1">Serie A (Italia)</option>
+            <option value="I2">Serie B (Italia)</option>
+            <option value="E0">Premier League (Inghilterra)</option>
+            <option value="SP1">La Liga (Spagna)</option>
+            <option value="D1">Bundesliga (Germania)</option>
+            <option value="F1">Ligue 1 (Francia)</option>
+            <option value="N1">Eredivisie (Olanda)</option>
+            <option value="P1">Liga Portugal (Portogallo)</option>
+        </select>
+        
+        <label>📅 Partita (Oggi e Domani)</label>
+        <select id="match" disabled><option value="">Prima scegli il campionato</option></select>
+        
+        <button id="calc">📊 Calcola Quote e Valore</button>
+        
+        <div id="result"></div>
+        <div id="news-result"></div>
+    </div>
+
+    <script>
+        const leagueSel = document.getElementById('league');
+        const matchSel = document.getElementById('match');
+        const calcBtn = document.getElementById('calc');
+        const resDiv = document.getElementById('result');
+        const newsDiv = document.getElementById('news-result');
+
+        // Manda il battito cardiaco al server per non farlo spegnere
+        setInterval(() => { fetch('/heartbeat'); }, 20000);
+
+        leagueSel.addEventListener('change', async () => {
+            if(!leagueSel.value) {
+                matchSel.innerHTML = '<option value="">Prima scegli il campionato</option>';
+                matchSel.disabled = true;
+                return;
+            }
+            matchSel.innerHTML = '<option value="">Ricerca partite in corso... ⏳</option>';
+            matchSel.disabled = true;
+            try {
+                const res = await fetch('/fixtures?league=' + leagueSel.value);
+                const matches = await res.json();
+                if(matches.length === 0) {
+                    matchSel.innerHTML = '<option value="">Nessuna partita trovata nei prossimi 3 giorni.</option>';
+                    return;
+                }
+                
+                let html = '<option value="">-- Scegli la partita --</option>';
+                let currentDay = '';
+                matches.forEach(m => {
+                    if (m.day !== currentDay) {
+                        if (currentDay !== '') html += '</optgroup>';
+                        html += `<optgroup label="--- ${m.day.toUpperCase()} ---">`;
+                        currentDay = m.day;
+                    }
+                    html += `<option value="${m.home.replace(/"/g, '&quot;')}|${m.away.replace(/"/g, '&quot;')}">${m.time}${m.status} - ${m.home} vs ${m.away}</option>`;
+                });
+                if (currentDay !== '') html += '</optgroup>';
+                matchSel.innerHTML = html;
+                matchSel.disabled = false;
+            } catch(e) {
+                matchSel.innerHTML = '<option value="">Errore di connessione.</option>';
+            }
+        });
+
+        calcBtn.addEventListener('click', async () => {
+            if(!leagueSel.value || !matchSel.value) return;
+            resDiv.innerHTML = '<p style="text-align:center; color:#00e676; font-weight:bold;">Elaborazione AI in corso... ⏳</p>';
+            newsDiv.innerHTML = '<p style="text-align:center; color:#1e90ff; font-weight:bold;">Ricerca notizie in corso... ⏳</p>';
+            
+            try {
+                const [h, a] = matchSel.value.split('|');
+                
+                // Fetch notizie in parallelo
+                fetch('/news?home=' + encodeURIComponent(h) + '&away=' + encodeURIComponent(a))
+                    .then(r => r.json())
+                    .then(data => {
+                        let html = '<div class="news-box"><b style="color:#1e90ff; display:block; margin-bottom:10px;">📰 AI NEWS RADAR (Ultime 48h):</b>';
+                        if (data.news_insights && data.news_insights.length > 0) {
+                            data.news_insights.forEach(n => {
+                                html += '<span style="color:#fff; font-size:13px; display:block; margin-bottom:5px;">' + n + '</span>';
+                            });
+                        } else {
+                            html += '<span style="color:#fff; font-size:13px;">Nessuna notizia rilevante trovata.</span>';
+                        }
+                        html += '</div>';
+                        newsDiv.innerHTML = html;
+                    })
+                    .catch(e => {
+                        newsDiv.innerHTML = '<div class="news-box"><p style="color:red; text-align:center;">Errore ricerca notizie.</p></div>';
+                    });
+
+                // Fetch quote
+                const res = await fetch('/predict?home=' + encodeURIComponent(h) + '&away=' + encodeURIComponent(a));
+                const data = await res.json();
+                
+                if(data.error) {
+                    resDiv.innerHTML = `<div class="box" style="border-color:red;"><p style="color:red; text-align:center;">${data.error}</p></div>`;
+                    return;
+                }
+                
+                const q1 = data.prob_1 > 0 ? (100 / data.prob_1).toFixed(2) : "N/A";
+                const qX = data.prob_X > 0 ? (100 / data.prob_X).toFixed(2) : "N/A";
+                const q2 = data.prob_2 > 0 ? (100 / data.prob_2).toFixed(2) : "N/A";
+                const qMgC = data.mg_casa_13 > 0 ? (100 / data.mg_casa_13).toFixed(2) : "N/A";
+                const qMgF = data.mg_fuori_13 > 0 ? (100 / data.mg_fuori_13).toFixed(2) : "N/A";
+                
+                const formatOdd = (real, b365) => {
+                    if(!b365) return '--';
+                    if(parseFloat(b365) > parseFloat(real)) return b365 + '<span class="val">VALUE</span>';
+                    return '<span style="color:#aaa;">' + b365 + '</span>';
+                };
+
+                let suggHtml = '';
+                if (data.suggestions && data.suggestions.length > 0) {
+                    suggHtml = `
+                    <div class="sugg-box">
+                        <b style="color:#00e676; display:block; margin-bottom:10px;">💎 CONSIGLI DI VALORE:</b>
+                        ${data.suggestions.map(s => '✅ ' + s + '<br>').join('')}
+                    </div>`;
+                }
+
+                resDiv.innerHTML = `
+                    <div class="box">
+                        <h3 style="text-align:center; margin-bottom:15px; color:#fff; font-size:18px;">${data.match}</h3>
+                        <table>
+                            <tr><th>Esito</th><th>Prob</th><th>Q.Reale</th><th>Bet365</th></tr>
+                            <tr><td><b>1</b></td><td class="prob">${data.prob_1}%</td><td>${q1}</td><td>${formatOdd(q1, data.b365_1)}</td></tr>
+                            <tr><td><b>X</b></td><td class="prob">${data.prob_X}%</td><td>${qX}</td><td>${formatOdd(qX, data.b365_X)}</td></tr>
+                            <tr style="border:none;"><td><b>2</b></td><td class="prob">${data.prob_2}%</td><td>${q2}</td><td>${formatOdd(q2, data.b365_2)}</td></tr>
+                        </table>
+                    </div>
+                    <div class="box">
+                        <p style="margin-bottom:8px; font-weight:bold;">MG Casa 1-3: <span style="color:#00bfff; font-size: 16px; float:right;">${data.mg_casa_13}% <span style="color:#aaa; font-size: 12px;">(Q: ${qMgC})</span></span></p>
+                        <p style="margin-bottom:15px; font-weight:bold;">MG Trasf 1-3: <span style="color:#00bfff; font-size: 16px; float:right;">${data.mg_fuori_13}% <span style="color:#aaa; font-size: 12px;">(Q: ${qMgF})</span></span></p>
+                        <hr style="border:0; border-top:1px dashed #444; margin-bottom:15px;">
+                        <p style="text-align:center; font-weight:bold; font-size:15px;">Gol Attesi: <span style="color:#00ff00; font-size:18px;">${data.exp_home}</span> - <span style="color:#00ff00; font-size:18px;">${data.exp_away}</span></p>
+                    </div>
+                    ${suggHtml}
+                `;
+            } catch(e) {
+                resDiv.innerHTML = '<div class="box" style="border-color:red;"><p style="color:red; text-align:center;">Errore di connessione col server.</p></div>';
+            }
+        });
+    </script>
+</body>
+</html>
